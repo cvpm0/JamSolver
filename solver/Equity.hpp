@@ -12,8 +12,12 @@ inline std::vector<uint16_t> equity_4way;
 
 // constexpr double EQUITY_SCALE = 65535.0;
 
+#ifndef JAMSOLVER_DATA_DIR
+#define JAMSOLVER_DATA_DIR "../data"
+#endif
+
 // load all three equity tables from data/
-inline void load_equity(const char* dir = "../data") {
+inline void load_equity(const char* dir = JAMSOLVER_DATA_DIR) {
     auto load = [](const char* path, std::vector<uint16_t>& tbl, size_t n) {
         FILE* f = std::fopen(path, "rb");
         if (!f) { std::perror(path); std::exit(1); }

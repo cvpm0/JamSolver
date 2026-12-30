@@ -7,6 +7,11 @@
 #include <array>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
+
+#ifndef JAMSOLVER_DOCS_DIR
+#define JAMSOLVER_DOCS_DIR "../docs"
+#endif
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Preflop chart printing
@@ -172,8 +177,19 @@ bool save_strategy_binary(const char* path,
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-int main() {
-    load_equity();
+int main(int argc, char** argv) {
+    const char* data_dir = JAMSOLVER_DATA_DIR;
+    std::string out_path = std::string(JAMSOLVER_DOCS_DIR) + "/strategy.jams";
+
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) {
+            data_dir = argv[++i];
+        } else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
+            out_path = argv[++i];
+        }
+    }
+
+    load_equity(data_dir);
 
     // sanity check: AA vs KK should be ~0.82
     printf("Sanity: AA vs KK = %.3f (expect ~0.82)\n\n", get_equity_2way(0, 1, 0));
@@ -192,8 +208,7 @@ int main() {
     }
 
     // Persist to binary for the retrieval UI.
-    const char* out_path = "../docs/strategy.jams";
-    if (save_strategy_binary(out_path, avg_strategy)) {
+    if (save_strategy_binary(out_path.c_str(), avg_strategy)) {
         std::cout << "\nStrategy saved to " << out_path
                   << " (" << (16 + NUM_STATES * NUM_HANDS * sizeof(double))
                   << " bytes)\n";

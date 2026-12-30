@@ -2,12 +2,21 @@
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <string>
+
+#ifndef JAMSOLVER_DATA_DIR
+#define JAMSOLVER_DATA_DIR "../data"
+#endif
 
 std::vector<uint16_t> equity_2way(NUM_2WAY * 2, 0);
 std::vector<uint16_t> equity_3way(NUM_3WAY * 3, 0);
 std::vector<uint16_t> equity_4way(NUM_4WAY * 4, 0);
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string data_dir = (argc > 1) ? argv[1] : JAMSOLVER_DATA_DIR;
+    std::filesystem::create_directories(data_dir);
+
     unsigned int n     = std::thread::hardware_concurrency() - 1;
     int          chunk = 169 / n;
 
@@ -36,9 +45,9 @@ int main() {
         std::fwrite(tbl.data(), sizeof(uint16_t), tbl.size(), f);
         std::fclose(f);
     };
-    write_table("../data/equity_2way.bin", equity_2way);
-    write_table("../data/equity_3way.bin", equity_3way);
-    write_table("../data/equity_4way.bin", equity_4way);
+    write_table((data_dir + "/equity_2way.bin").c_str(), equity_2way);
+    write_table((data_dir + "/equity_3way.bin").c_str(), equity_3way);
+    write_table((data_dir + "/equity_4way.bin").c_str(), equity_4way);
 
     // 2-way validation
     uint32_t aa_kk   = combo_index(0, 1);

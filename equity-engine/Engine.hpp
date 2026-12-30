@@ -3,6 +3,7 @@
 #include "Cards.hpp"
 #include "Evaluator.hpp"
 #include "Canonicalise.hpp"
+#include <vector>
 
 constexpr int    NUM_TRIALS_2WAY = 1'000'000; // 1'000'000 when not testing
 constexpr int    NUM_TRIALS_3WAY = 200'000; // 500'000 when not testing
@@ -21,8 +22,8 @@ constexpr uint32_t C(int n, int k) noexcept {
 }
 
 constexpr uint32_t NUM_2WAY = C(170, 2); // C(170,2) = 14,365
-constexpr uint32_t NUM_3WAY = C(171, 3); // C(171,3) = 815,815
-constexpr uint32_t NUM_4WAY = C(172, 4); // C(172,4) = ~35M
+constexpr uint32_t NUM_3WAY = C(171, 3); // C(171,3) = 818,805
+constexpr uint32_t NUM_4WAY = C(172, 4); // C(172,4) = 35,208,615
 
 
 // combinations with repetition — allows a == b == c == d
