@@ -4,13 +4,13 @@
 
 Note: Best on mobile or portrait tab
 
-A preflop jam/fold solver for 4-player short-stack poker. Given a position and action history, it outputs a virtually unexploitable strategy — the jam frequency that no opponent adjustment can meaningfully profit against.
+A preflop jam/fold solver for 4-player short-stack poker. Given a position and action history, it computes CFR+ equilibrium-approximating jam frequencies across all 14 reachable decision states.
 
 The project splits into two executables sharing a data layer: an **equity engine** that precomputes all-pairs matchup tables via Monte Carlo, and a **CFR+ solver** that finds equilibrium over a 14-state game tree using those tables as O(1) lookups. The solver output is consumed by a lightweight web frontend for table-side reference.
 
 ## Equity Engine
 
-The engine precomputes equity tables for every matchup of 169 hand classes — 14,365 two-way, 815,815 three-way — and writes them to flat binary files. The solver loads these at startup and indexes into them directly; no equity computation happens during solving.
+The engine precomputes equity tables for every matchup of 169 hand classes — 14,365 two-way (`C(170, 2)`), 818,805 three-way (`C(171, 3)`), and 35,208,615 four-way (`C(172, 4)`) — and writes them to flat binary files. The solver loads these at startup and indexes into them directly; no equity computation happens during solving.
 
 ### Hand Evaluation
 
@@ -75,14 +75,15 @@ The game models 4 positions with binary actions (jam/fold), producing 14 reachab
 
 A naïve EV computation would sum over all 169 villain hands per showdown node — O(169) for heads-up, O(169²) for three-way — and this runs inside a loop over 14 states × 169 hero hands per iteration. The dominant cost.
 
-Instead, after each strategy update the solver fills two caches indexed by hero hand:
+Instead, after each strategy update the solver fills three caches indexed by hero hand:
 
-- `eq_vs_one[state][hero]` — equity against one villain's weighted jam range
-- `eq_vs_two[state1][state2][hero]` — equity against two independent jam ranges
+- `eq_vs_one[state][hero]` — equity against one villain's weighted jam range (14 states)
+- `eq_vs_two[state1][state2][hero]` — equity against two independent jam ranges (11 referenced pairs)
+- `eq_vs_three[state1][state2][state3][hero]` — equity against three independent jam ranges (4 referenced triples)
 
-EV functions then read cached values at O(1). Only the 11 `(state1, state2)` pairs actually referenced by the game tree are filled — determined by static analysis of the EV functions.
+EV functions then read cached values at O(1). Only the 11 `(state1, state2)` pairs and 4 `(state1, state2, state3)` triples actually referenced by the game tree are filled — determined by static analysis of the EV functions.
 
-After convergence, jam ranges are sparse (typically 5–30 of 169 classes have nonzero weight). The cache fill exploits this by compacting nonzero-weight indices into a dense array before the inner loop:
+After convergence, jam ranges are sparse (between 9 and 109 of 169 classes with weight $> 10^{-6}$ in `docs/strategy.jams`, and 9–54 in the 4-way triples). The cache fill exploits this by compacting nonzero-weight indices into a dense array before the inner loop:
 
 ```cpp
 int idx[NUM_HANDS], n = 0;
@@ -93,15 +94,37 @@ for (int v = 0; v < NUM_HANDS; ++v)
 for (int i = 0; i < n; ++i) { ... }
 ```
 
-For the three-way cache this reduces the inner work from 169² ≈ 28k iterations to roughly 25² = 625 in late iterations — a 45× reduction that compounds across the 11 pairs × 169 hero hands evaluated each iteration. The compacted loop also eliminates branch misprediction overhead from `continue`-based zero-skipping, since every iteration does real work.
+Measured against the converged ranges in `docs/strategy.jams` (entries $> 10^{-6}$, excluding the $\sim 10^{-10}$ iteration-1 uniform initialization residual in the linear average), compaction reduces inner-loop evaluations per hero hand as follows:
 
-Both cache fills are parallelised with OpenMP (`schedule(dynamic)` to handle variable cost across pairs with different range densities). Each parallel unit writes to a disjoint cache slice, so no synchronisation is needed.
+| Cache | Naive ops | Compacted ops | Reduction |
+|---|---:|---:|---:|
+| 2-way (14 states) | 2,366 | 547 | **4.3×** |
+| 3-way (11 pairs) | 314,171 | 11,157 | **28.2×** |
+| 4-way (4 triples) | 19,307,236 | 35,028 | **551.2×** |
+| **Overall** | **19,623,773** | **46,732** | **419.9× (~420×)** |
+
+The compacted loop also eliminates branch misprediction overhead from `continue`-based zero-skipping, since every iteration does real work.
+
+All three cache fills are parallelised with OpenMP (`schedule(dynamic)` to handle variable cost across states/pairs/triples with different range densities). Each parallel unit writes to a disjoint cache slice, so no synchronisation is needed.
 
 ### CFR+
 
 The solver uses CFR+ with linear strategy averaging. Regrets are floored at zero on every update (rather than at strategy-read time as in vanilla CFR), and each iteration contributes to the strategy average with weight proportional to the iteration index. The triangular normalization sum uses `int64_t` arithmetic — at 100,000 iterations the product `N × (N+1)` exceeds `INT32_MAX`, an overflow that silently corrupts the output if computed in 32-bit integers.
 
-Four-way pots (when all three opponents jam) are approximated using three-way equity scaled by a constant factor, since true four-way equity lookup would require a 169⁴ table and the all-jam state is reached rarely enough in equilibrium that the approximation has negligible impact on upstream strategies.
+Four-way pots (when all three opponents jam) are evaluated directly using the precomputed 4-way equity table (`equity_4way.bin`, 35,208,615 canonical matchups) via `eq_vs_three`. Because CFR+ has no formal Nash equilibrium convergence guarantee in 4-player games, the output should be viewed as an empirical CFR+ fixed-point approximation rather than a proven Nash equilibrium.
+
+### Build, Test, and Benchmark
+
+```bash
+cmake -S . -B build
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+./build/bench_evaluator
+```
+
+Measured on an **AMD Ryzen AI 7 350 w/ Radeon 860M** (WSL Ubuntu 24.04), compiled with **g++ 13.3.0** (`-O3 -Wall -Wextra -std=c++20`):
+- **Exhaustive evaluator verification (`test_evaluator`):** All 133,784,560 7-card hands ($\binom{52}{7}$) match the exact theoretical counts across all 9 hand categories (1.68s).
+- **Single-core evaluator throughput (`bench_evaluator`):** **83.5 M hands/sec** over exhaustive $\binom{52}{7}$ enumeration (1.60s), and **51.3 M hands/sec** over 50M random 7-card hands (0.97s, higher branch entropy).
 
 ### Output
 

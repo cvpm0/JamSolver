@@ -175,19 +175,19 @@ static void fill_eq_vs_two_pair(State vs1, State vs2) {
 // Parallelized across pairs — each pair writes to a disjoint slice of
 // eq_vs_two[][][], so no synchronization needed.
 void fill_eq_vs_two() {
-    // Pairs referenced by ev_jam_* functions (including 4-way approximations)
+    // Pairs referenced by ev_jam_* functions
     static constexpr int PAIRS[][2] = {
-        {BTN_F,  SB_FJ},     // BB_FJJ; BTN_F SB-call/BB-call
-        {UTG,    SB_JF},     // BB_JFJ; UTG BTN-fold/SB-call/BB-call
-        {UTG,    BTN_J},     // BB_JJF; 4-way approx for BB_JJJ and SB_JJ all-call
+        {BTN_F,  SB_FJ},     // BB_FJJ
+        {UTG,    SB_JF},     // BB_JFJ
+        {UTG,    BTN_J},     // BB_JJF; SB_JJ BB-fold
         {BTN_F,  BB_FJJ},    // SB_FJ BB-call
         {UTG,    BB_JFJ},    // SB_JF BB-call
         {SB_FJ,  BB_FJJ},    // BTN_F SB-call/BB-call
-        {UTG,    BB_JJF},    // BTN_J SB-fold/BB-call; UTG BTN-call/SB-fold/BB-call
-        {BTN_J,  SB_JJ},     // UTG BTN-call/SB-call/BB-fold; 4-way approx for UTG all-call
+        {UTG,    BB_JJF},    // BTN_J SB-fold/BB-call
+        {BTN_J,  SB_JJ},     // UTG BTN-call/SB-call/BB-fold
         {BTN_J,  BB_JJF},    // UTG BTN-call/SB-fold/BB-call
         {SB_JF,  BB_JFJ},    // UTG BTN-fold/SB-call/BB-call
-        {UTG,    SB_JJ},     // 4-way approx for BTN_J all-call
+        {UTG,    SB_JJ},     // BTN_J SB-call/BB-fold
     };
     constexpr int N_PAIRS = sizeof(PAIRS) / sizeof(PAIRS[0]);
 
