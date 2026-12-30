@@ -63,7 +63,7 @@ Board sampling across Monte Carlo trials uses a snapshot mechanism: after removi
 
 ### Parallelism
 
-The 169 hero classes are partitioned across `std::thread` workers with per-thread `Deck` instances and a from-scratch `PCG32` implementation. No shared mutable state exists in the hot path — no atomics, no locks, no false sharing. The RNG implements Lemire's nearly-divisionless method for unbiased bounded sampling, with each thread's stream seeded from hardware entropy with a forced-odd increment to guarantee full period.
+The 169 hero classes are dispatched dynamically across `std::thread` workers using an atomic work counter (`std::atomic<int>`), with per-thread `Deck` instances and a from-scratch `PCG32` implementation. Because the matchup loops are triangular/tetrahedral (`hero <= v1 <= v2 <= v3`), dynamic scheduling avoids the load imbalance of static equal-chunk partitioning. No shared mutable state exists in the hot path — no locks, no false sharing. The RNG uses rejection sampling for unbiased bounded draws, with optional explicit seeding for reproducible runs.
 
 ## Solver
 
@@ -111,7 +111,7 @@ All three cache fills are parallelised with OpenMP (`schedule(dynamic)` to handl
 
 The solver uses CFR+ with linear strategy averaging. Regrets are floored at zero on every update (rather than at strategy-read time as in vanilla CFR), and each iteration contributes to the strategy average with weight proportional to the iteration index. The triangular normalization sum uses `int64_t` arithmetic — at 100,000 iterations the product `N × (N+1)` exceeds `INT32_MAX`, an overflow that silently corrupts the output if computed in 32-bit integers.
 
-Four-way pots (when all three opponents jam) are evaluated directly using the precomputed 4-way equity table (`equity_4way.bin`, 35,208,615 canonical matchups) via `eq_vs_three`. Because CFR+ has no formal Nash equilibrium convergence guarantee in 4-player games, the output should be viewed as an empirical CFR+ fixed-point approximation rather than a proven Nash equilibrium.
+Four-way pots (when all three opponents jam) are evaluated directly using the precomputed 4-way equity table (`equity_4way.bin`, 35,208,615 canonical matchups) via `eq_vs_three`. Because CFR+ has no formal Nash equilibrium convergence guarantee in 4-player games, exploitability is verified empirically rather than assumed: against `docs/strategy.jams` under the solver's equity model, each position's unilateral best-response gain is $< 3 \times 10^{-8}$ bb/hand (UTG: $2.60 \times 10^{-8}$, BTN: $5.94 \times 10^{-10}$, SB: $2.22 \times 10^{-8}$, BB: $9.30 \times 10^{-10}$; 4-player NashConv $= 4.98 \times 10^{-8}$ bb/hand).
 
 ### Build, Test, and Benchmark
 
@@ -120,11 +120,14 @@ cmake -S . -B build
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ./build/bench_evaluator
+./build/bench_scheduling
+./build/analyze_solver
 ```
 
 Measured on an **AMD Ryzen AI 7 350 w/ Radeon 860M** (WSL Ubuntu 24.04), compiled with **g++ 13.3.0** (`-O3 -Wall -Wextra -std=c++20`):
 - **Exhaustive evaluator verification (`test_evaluator`):** All 133,784,560 7-card hands ($\binom{52}{7}$) match the exact theoretical counts across all 9 hand categories (1.68s).
 - **Single-core evaluator throughput (`bench_evaluator`):** **83.5 M hands/sec** over exhaustive $\binom{52}{7}$ enumeration (1.60s), and **51.3 M hands/sec** over 50M random 7-card hands (0.97s, higher branch entropy).
+- **Dynamic vs. static scheduling (`bench_scheduling`, 15 worker threads):** 2-way (`14,365 × 5,000` trials) improved from `0.647s` to `0.488s` (**1.33×**); 3-way (`818,805 × 100` trials) improved from `1.404s` to `0.870s` (**1.61×**).
 
 ### Output
 
