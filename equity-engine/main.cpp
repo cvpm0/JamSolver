@@ -1,4 +1,5 @@
 #include "Engine.hpp"
+#include <atomic>
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
@@ -17,18 +18,21 @@ int main(int argc, char** argv) {
     const std::string data_dir = (argc > 1) ? argv[1] : JAMSOLVER_DATA_DIR;
     std::filesystem::create_directories(data_dir);
 
-    unsigned int n     = std::thread::hardware_concurrency() - 1;
-    int          chunk = 169 / n;
+    unsigned int hw = std::thread::hardware_concurrency();
+    unsigned int n  = (hw > 1) ? (hw - 1) : 1;
 
     auto run = [&](auto fn, auto& table) {
+        std::atomic<int> next_hero{0};
         std::vector<std::thread> threads;
-        for (int i = 0; i < (int)n; ++i) {
-            int start = i * chunk;
-            int end   = (i == (int)n - 1) ? 169 : start + chunk;
-            threads.emplace_back([start, end, &table, fn]() {
+        threads.reserve(n);
+        for (unsigned int i = 0; i < n; ++i) {
+            threads.emplace_back([&next_hero, &table, fn]() {
                 PCG32 rng;
                 Deck  deck;
-                fn(start, end, table, rng, deck);
+                int hero;
+                while ((hero = next_hero.fetch_add(1, std::memory_order_relaxed)) < 169) {
+                    fn(hero, hero + 1, table, rng, deck);
+                }
             });
         }
         for (auto& t : threads) t.join();
@@ -42,8 +46,12 @@ int main(int argc, char** argv) {
     auto write_table = [](const char* path, const std::vector<uint16_t>& tbl) {
         FILE* f = std::fopen(path, "wb");
         if (!f) { std::perror(path); std::exit(1); }
-        std::fwrite(tbl.data(), sizeof(uint16_t), tbl.size(), f);
+        size_t written = std::fwrite(tbl.data(), sizeof(uint16_t), tbl.size(), f);
         std::fclose(f);
+        if (written != tbl.size()) {
+            std::fprintf(stderr, "error: short write to %s (%zu / %zu)\n", path, written, tbl.size());
+            std::exit(1);
+        }
     };
     write_table((data_dir + "/equity_2way.bin").c_str(), equity_2way);
     write_table((data_dir + "/equity_3way.bin").c_str(), equity_3way);

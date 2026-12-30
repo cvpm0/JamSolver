@@ -41,3 +41,8 @@ add_test(NAME test_evaluator COMMAND test_evaluator)
 add_executable(bench_evaluator benchmarks/bench_evaluator.cpp)
 target_include_directories(bench_evaluator PRIVATE equity-engine)
 target_compile_options(bench_evaluator PRIVATE -O3 -Wall -Wextra)
+
+add_executable(bench_scheduling benchmarks/bench_scheduling.cpp)
+target_include_directories(bench_scheduling PRIVATE equity-engine)
+target_compile_options(bench_scheduling PRIVATE -O3 -Wall -Wextra)
+target_link_libraries(bench_scheduling PRIVATE Threads::Threads)
