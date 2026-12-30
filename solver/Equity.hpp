@@ -22,8 +22,12 @@ inline void load_equity(const char* dir = JAMSOLVER_DATA_DIR) {
         FILE* f = std::fopen(path, "rb");
         if (!f) { std::perror(path); std::exit(1); }
         tbl.resize(n);
-        std::fread(tbl.data(), sizeof(uint16_t), n, f);
+        size_t got = std::fread(tbl.data(), sizeof(uint16_t), n, f);
         std::fclose(f);
+        if (got != n) {
+            std::fprintf(stderr, "error: %s: expected %zu elements, read %zu\n", path, n, got);
+            std::exit(1);
+        }
     };
 
     char path[256];

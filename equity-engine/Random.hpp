@@ -24,19 +24,28 @@ struct PCG32 {
         
     
     public:
-        PCG32() noexcept {
-            std::random_device rd;
-            increment = ((uint64_t)rd() << 33) | 1u;  // odd, full entropy
-            state     = (uint64_t)rd() << 32 | rd();  // full 64-bit entropy
-            next();                                    // warm up
+        void seed(uint64_t initstate, uint64_t initseq = 1) noexcept {
+            state = 0U;
+            increment = (initseq << 1u) | 1u; // odd stream selector
+            next();
+            state += initstate;
+            next();
         }
 
-        // TODO: add explicit PCG32(uint64_t seed) constructor for reproducible runs (debugging/benchmarking)
+        PCG32() noexcept {
+            std::random_device rd;
+            uint64_t initstate = (static_cast<uint64_t>(rd()) << 32) | rd();
+            uint64_t initseq   = (static_cast<uint64_t>(rd()) << 32) | rd();
+            seed(initstate, initseq);
+        }
 
-        
+        explicit PCG32(uint64_t initstate, uint64_t initseq = 1) noexcept {
+            seed(initstate, initseq);
+        }
 
-        uint32_t random_bounded(uint32_t bound) noexcept { // can we guarantee uniform distribution on bound
-            uint32_t threshold = -bound % bound;
+        uint32_t random_bounded(uint32_t bound) noexcept {
+            if (bound <= 1) return 0;
+            uint32_t threshold = (0u - bound) % bound;
 
             while (true) {
                 uint32_t r = next();
